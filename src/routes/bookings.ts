@@ -1,7 +1,7 @@
 import { Router } from "express"
 import { z } from "zod"
 import { ACTIVITIES } from "../data/activities"
-import { bookings, nextBookingId } from "../data/store"
+import { nextBookingId, createBooking, getAllBookings, getBookingById } from "../data/store"
 
 const router = Router()
 
@@ -21,105 +21,121 @@ const BookingSchema = z.object({
 })
 
 // POST /api/bookings
-router.post("/", (req, res) => {
-  const parsed = BookingSchema.safeParse(req.body)
+router.post("/", async (req, res) => {
+  try {
+    const parsed = BookingSchema.safeParse(req.body)
 
-  if (!parsed.success) {
-    res.status(400).json({
-      error: "Datos inválidos",
-      details: parsed.error.flatten().fieldErrors,
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Datos inválidos",
+        details: parsed.error.flatten().fieldErrors,
+      })
+      return
+    }
+
+    const data = parsed.data
+
+    // Validate activity exists
+    const activity = ACTIVITIES.find((a) => a.id === data.activityId)
+    if (!activity) {
+      res.status(404).json({ error: "Actividad no encontrada" })
+      return
+    }
+
+    // Validate date is available
+    if (!activity.availability_dates.includes(data.date)) {
+      res.status(400).json({ error: "La fecha seleccionada no está disponible para esta actividad" })
+      return
+    }
+
+    // Validate capacity
+    if (data.guests > activity.capacity_remaining) {
+      res.status(400).json({
+        error: `No hay suficientes lugares. Disponibles: ${activity.capacity_remaining}`,
+      })
+      return
+    }
+
+    // Validate hotel name if isHotel
+    if (data.isHotel && !data.hotelName) {
+      res.status(400).json({ error: "Nombre del hotel es obligatorio" })
+      return
+    }
+
+    const total = activity.price_from * data.guests
+
+    const booking = {
+      id: await nextBookingId(),
+      activityId: data.activityId,
+      activityTitle: activity.title,
+      date: data.date,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      email: data.email,
+      phone: data.phone,
+      pickupAddress: data.pickupAddress,
+      city: data.city,
+      references: data.references,
+      isHotel: data.isHotel,
+      hotelName: data.hotelName,
+      guests: data.guests,
+      total,
+      currency: activity.currency,
+      status: "confirmed" as const,
+      createdAt: new Date().toISOString(),
+    }
+
+    await createBooking(booking)
+
+    // Decrease capacity
+    activity.capacity_remaining -= data.guests
+
+    res.status(201).json({
+      message: "Reserva confirmada",
+      booking: {
+        id: booking.id,
+        status: booking.status,
+        activityTitle: booking.activityTitle,
+        date: booking.date,
+        guests: booking.guests,
+        total: booking.total,
+        currency: booking.currency,
+        createdAt: booking.createdAt,
+      },
     })
-    return
+  } catch (err) {
+    console.error("Error creating booking:", err)
+    res.status(500).json({ error: "Error interno del servidor" })
   }
-
-  const data = parsed.data
-
-  // Validate activity exists
-  const activity = ACTIVITIES.find((a) => a.id === data.activityId)
-  if (!activity) {
-    res.status(404).json({ error: "Actividad no encontrada" })
-    return
-  }
-
-  // Validate date is available
-  if (!activity.availability_dates.includes(data.date)) {
-    res.status(400).json({ error: "La fecha seleccionada no está disponible para esta actividad" })
-    return
-  }
-
-  // Validate capacity
-  if (data.guests > activity.capacity_remaining) {
-    res.status(400).json({
-      error: `No hay suficientes lugares. Disponibles: ${activity.capacity_remaining}`,
-    })
-    return
-  }
-
-  // Validate hotel name if isHotel
-  if (data.isHotel && !data.hotelName) {
-    res.status(400).json({ error: "Nombre del hotel es obligatorio" })
-    return
-  }
-
-  const total = activity.price_from * data.guests
-
-  const booking = {
-    id: nextBookingId(),
-    activityId: data.activityId,
-    activityTitle: activity.title,
-    date: data.date,
-    firstName: data.firstName,
-    lastName: data.lastName,
-    email: data.email,
-    phone: data.phone,
-    pickupAddress: data.pickupAddress,
-    city: data.city,
-    references: data.references,
-    isHotel: data.isHotel,
-    hotelName: data.hotelName,
-    guests: data.guests,
-    total,
-    currency: activity.currency,
-    status: "confirmed" as const,
-    createdAt: new Date().toISOString(),
-  }
-
-  bookings.push(booking)
-
-  // Decrease capacity
-  activity.capacity_remaining -= data.guests
-
-  res.status(201).json({
-    message: "Reserva confirmada",
-    booking: {
-      id: booking.id,
-      status: booking.status,
-      activityTitle: booking.activityTitle,
-      date: booking.date,
-      guests: booking.guests,
-      total: booking.total,
-      currency: booking.currency,
-      createdAt: booking.createdAt,
-    },
-  })
 })
 
 // GET /api/bookings
-router.get("/", (_req, res) => {
-  res.json({
-    count: bookings.length,
-    data: bookings,
-  })
+router.get("/", async (_req, res) => {
+  try {
+    const allBookings = await getAllBookings()
+    res.json({
+      count: allBookings.length,
+      data: allBookings,
+    })
+  } catch (err) {
+    console.error("Error fetching bookings:", err)
+    res.status(500).json({ error: "Error interno del servidor" })
+  }
 })
 
 // GET /api/bookings/:id
-router.get("/:id", (req, res) => {
-  const booking = bookings.find((b) => b.id === req.params.id)
-  if (!booking) {
-    res.status(404).json({ error: "Reserva no encontrada" })
-    return
+router.get("/:id", async (req, res) => {
+  try {
+    const booking = await getBookingById(req.params.id)
+    if (!booking) {
+      res.status(404).json({ error: "Reserva no encontrada" })
+      return
+    }
+    res.json(booking)
+  } catch (err) {
+    console.error("Error fetching booking:", err)
+    res.status(500).json({ error: "Error interno del servidor" })
   }
-  res.json(booking)
 })
 
 export default router

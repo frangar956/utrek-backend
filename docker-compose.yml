@@ -1,0 +1,41 @@
+# ============================================================================
+# UshuaiaTrek Backend - Development Docker Compose
+# Usage: docker compose up -d
+# ============================================================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: utrek-postgres
+    environment:
+      POSTGRES_DB: utrek
+      POSTGRES_USER: utrek
+      POSTGRES_PASSWORD: utrek_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U utrek -d utrek"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: .
+    container_name: utrek-backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 3001
+      NODE_ENV: development
+      FRONTEND_URL: http://localhost:3005
+      DATABASE_URL: postgresql://utrek:utrek_dev@postgres:5432/utrek
+      DATABASE_SEED: "true"
+    ports:
+      - "3001:3001"
+
+volumes:
+  pgdata:

@@ -1,6 +1,6 @@
 import { Router } from "express"
 import { z } from "zod"
-import { contactMessages, nextContactId } from "../data/store"
+import { nextContactId, createContactMessage, getAllContactMessages } from "../data/store"
 
 const router = Router()
 
@@ -13,43 +13,54 @@ const ContactSchema = z.object({
 })
 
 // POST /api/contact
-router.post("/", (req, res) => {
-  const parsed = ContactSchema.safeParse(req.body)
+router.post("/", async (req, res) => {
+  try {
+    const parsed = ContactSchema.safeParse(req.body)
 
-  if (!parsed.success) {
-    res.status(400).json({
-      error: "Datos inválidos",
-      details: parsed.error.flatten().fieldErrors,
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Datos inválidos",
+        details: parsed.error.flatten().fieldErrors,
+      })
+      return
+    }
+
+    const data = parsed.data
+
+    const message = {
+      id: await nextContactId(),
+      name: data.name,
+      email: data.email,
+      phone: data.phone,
+      subject: data.subject,
+      message: data.message,
+      createdAt: new Date().toISOString(),
+    }
+
+    await createContactMessage(message)
+
+    res.status(201).json({
+      message: "Mensaje recibido. Te contactaremos pronto.",
+      id: message.id,
     })
-    return
+  } catch (err) {
+    console.error("Error creating contact message:", err)
+    res.status(500).json({ error: "Error interno del servidor" })
   }
-
-  const data = parsed.data
-
-  const message = {
-    id: nextContactId(),
-    name: data.name,
-    email: data.email,
-    phone: data.phone,
-    subject: data.subject,
-    message: data.message,
-    createdAt: new Date().toISOString(),
-  }
-
-  contactMessages.push(message)
-
-  res.status(201).json({
-    message: "Mensaje recibido. Te contactaremos pronto.",
-    id: message.id,
-  })
 })
 
 // GET /api/contact (admin - ver mensajes)
-router.get("/", (_req, res) => {
-  res.json({
-    count: contactMessages.length,
-    data: contactMessages,
-  })
+router.get("/", async (_req, res) => {
+  try {
+    const messages = await getAllContactMessages()
+    res.json({
+      count: messages.length,
+      data: messages,
+    })
+  } catch (err) {
+    console.error("Error fetching contact messages:", err)
+    res.status(500).json({ error: "Error interno del servidor" })
+  }
 })
 
 export default router
