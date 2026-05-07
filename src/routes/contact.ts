@@ -1,6 +1,6 @@
 import { Router } from "express"
 import { z } from "zod"
-import { contactMessages, nextContactId } from "../data/store"
+import { addContactMessage, getAllContactMessages, nextContactId } from "../data/store"
 
 const router = Router()
 
@@ -36,7 +36,8 @@ router.post("/", (req, res) => {
     createdAt: new Date().toISOString(),
   }
 
-  contactMessages.push(message)
+  // Persist contact message to database
+  addContactMessage(message)
 
   res.status(201).json({
     message: "Mensaje recibido. Te contactaremos pronto.",
@@ -46,9 +47,10 @@ router.post("/", (req, res) => {
 
 // GET /api/contact (admin - ver mensajes)
 router.get("/", (_req, res) => {
+  const messages = getAllContactMessages()
   res.json({
-    count: contactMessages.length,
-    data: contactMessages,
+    count: messages.length,
+    data: messages,
   })
 })
 
