@@ -1,13 +1,27 @@
 import { Router } from "express"
 import { ACTIVITIES } from "../data/activities"
 import { TREKKING_DETAILS } from "../data/trekkings"
+import { getTotalBookedGuests } from "../data/store"
 
 const router = Router()
+
+/**
+ * Computes the effective remaining capacity for an activity
+ * by subtracting confirmed bookings from the initial capacity.
+ */
+function withEffectiveCapacity<T extends { id: string; capacity_remaining: number }>(activity: T): T {
+  const totalBooked = getTotalBookedGuests(activity.id)
+  return {
+    ...activity,
+    capacity_remaining: Math.max(0, activity.capacity_remaining - totalBooked),
+  }
+}
 
 // GET /api/activities
 // Query params: ?category=string &difficulty=string &dateFrom=YYYY-MM-DD &dateTo=YYYY-MM-DD &guests=number &popular=true
 router.get("/", (req, res) => {
-  let results = [...ACTIVITIES]
+  // Apply effective capacity from DB
+  let results = ACTIVITIES.map(withEffectiveCapacity)
 
   const { category, difficulty, dateFrom, dateTo, guests, popular } = req.query
 
@@ -58,7 +72,7 @@ router.get("/:id", (req, res) => {
   }
 
   res.json({
-    activity: activity ?? null,
+    activity: activity ? withEffectiveCapacity(activity) : null,
     detail: detail ?? null,
   })
 })

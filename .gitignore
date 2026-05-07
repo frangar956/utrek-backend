@@ -1,3 +1,8 @@
 node_modules
 dist
 .env
+
+# Database files (persistent data — do not commit)
+data/*.db
+data/*.db-wal
+data/*.db-shm

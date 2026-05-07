@@ -1,7 +1,7 @@
 import { Router } from "express"
 import { z } from "zod"
 import { ACTIVITIES } from "../data/activities"
-import { bookings, nextBookingId } from "../data/store"
+import { addBooking, getAllBookings, getBookingById, getTotalBookedGuests, nextBookingId } from "../data/store"
 
 const router = Router()
 
@@ -47,10 +47,14 @@ router.post("/", (req, res) => {
     return
   }
 
+  // Calculate effective remaining capacity from DB
+  const totalBooked = getTotalBookedGuests(data.activityId)
+  const effectiveCapacity = activity.capacity_remaining - totalBooked
+
   // Validate capacity
-  if (data.guests > activity.capacity_remaining) {
+  if (data.guests > effectiveCapacity) {
     res.status(400).json({
-      error: `No hay suficientes lugares. Disponibles: ${activity.capacity_remaining}`,
+      error: `No hay suficientes lugares. Disponibles: ${effectiveCapacity}`,
     })
     return
   }
@@ -84,10 +88,8 @@ router.post("/", (req, res) => {
     createdAt: new Date().toISOString(),
   }
 
-  bookings.push(booking)
-
-  // Decrease capacity
-  activity.capacity_remaining -= data.guests
+  // Persist booking to database
+  addBooking(booking)
 
   res.status(201).json({
     message: "Reserva confirmada",
@@ -106,15 +108,16 @@ router.post("/", (req, res) => {
 
 // GET /api/bookings
 router.get("/", (_req, res) => {
+  const allBookings = getAllBookings()
   res.json({
-    count: bookings.length,
-    data: bookings,
+    count: allBookings.length,
+    data: allBookings,
   })
 })
 
 // GET /api/bookings/:id
 router.get("/:id", (req, res) => {
-  const booking = bookings.find((b) => b.id === req.params.id)
+  const booking = getBookingById(req.params.id)
   if (!booking) {
     res.status(404).json({ error: "Reserva no encontrada" })
     return
